@@ -292,6 +292,15 @@ ssh root@192.168.1.1 'sysupgrade /tmp/zwrt-zte-zx279133-zte_g7615v2-squashfs-sys
 
 **计划**：待 FTTR 下行光纤到位后刷入（`sysupgrade` 不带 `-n`，U 盘 extroot 与配置自动保留；若拔 U 盘刷 `-n` 则回到 50M overlay 需重配），随后按 #323 的 E1/E3 实验清单接普通光猫或 ZTE 从猫采集数据回帖。
 
+### 8.5 r16：上游吸收 V2 + ZMesh 全栈回归（2026-12-26 编译）
+
+- 基线：`fxfall/ZWRT@next` 最新（自 r13 `f3f64be` 起 +258 提交）
+- V2 SerDes 三件套删除：上游 #496/#598 等已合入 #275 全部内容（DT 属性 / V2 寄存器表 / trdis+delcfg），私补丁保留必冲突
+- ZMesh 全栈恢复：`zmeshd-ir / zmeshd / zmesh-ctl / zmesh-agent / luci-app-zmesh`（+ 中文包）+ 新增 `zmesh-backhaul`（802.11s 回传接口助手）
+- 本地新增：`patches/local/` 电信版面板灯位修正（#414 / PR #583 DTS 部分电源/无线互换；上游因 #86 批次兼容未合并）
+- 期待点：上游 `42c34b3`「tpds 解密多分片加密 CMDU」——r15 时 G1612 报文被拒（"Not a valid M1"）的方言墙
+- 刷机计划：r13（r0-f3f64be，现行）→ r16 保留配置升级；刷后重点复核 zmeshd 对 G1612 的纳管与 extroot
+
 ## 9. 刷后配置建议
 
 - 立即改 root 密码（LuCI → 系统 → 管理权），尤其设备暴露公网侧或启用 PassWall 时。

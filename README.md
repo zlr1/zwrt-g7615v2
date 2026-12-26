@@ -6,7 +6,7 @@
 ├── configs/
 │   └── g7615v2.config          # 机型与插件配置
 ├── patches/
-│   └── v2-serdes/             # G7615V2 FTTR 测试补丁（#323 / #275 移植）
+│   └── local/                 # 电信版面板灯位等本地修正（#414 / PR #583）
 └── .github/workflows/
     └── build-zwrt.yml          # 自动编译并发布到 Releases 的工作流
 ```
@@ -16,21 +16,11 @@
 
 > 📖 **实机刷机实录（电信版）**：[docs/flash-guide-telecom.md](docs/flash-guide-telecom.md) —— 本机 G7615V2 电信版从 TTL 解锁到 ZWRT 点亮的完整记录，含五步流程实测命令、电信版分区差异、OOM 事故复盘、刷后硬件自检结果与十轮编译排障史。
 
-## G7615V2 FTTR mini-OLT 测试构建（r13 起）
+## 构建 lineage（r16 起：纯上游 + 本地小补丁）
 
-自 r13 起，本仓库在 `fxfall/ZWRT@next` 上游基线之上叠加 `patches/v2-serdes/` 三件套补丁，
-作为 [fxfall/ZWRT#323](https://github.com/fxfall/ZWRT/issues/323) 的 G7615V2 真机测试固件（移植自上游已关闭的 [PR #275](https://github.com/fxfall/ZWRT/pull/275)）：
-
-| 补丁 | 内容 |
-| --- | --- |
-| `01-dts-…patch` | DTS `zx279201` 节点声明 `zte,pon-serdes-profile-v2` |
-| `02-kernel-433-…patch` | 内核 433 补丁新增 `zx201_pon_gpon_profile_v2` 15 字 SerDes/CDR 覆盖表（DT 门控，仅本机型生效；内部 hunk 头已同步 +30） |
-| `03-fttrd-…patch` | `zte-fttrd` native(1.244G) 分支对 V2 写入 `trdis=0x2`、`delcfg=0x2fab5983` |
-
-FTTR 下行相关组件（`zte-fttrd` / `zte-meshd` / `luci-app-zte-fttr` / `luci-app-zte-mesh`）由上游 `5ad1d65` 起随机型自动装配，配置无需改动。
-
-**注意**：这是叠加了未合入上游补丁的**测试固件**，普通使用与上游原版无差别（V2 覆盖表仅在 `zte-fttrd` 运行 mini-OLT 时生效，且 DT 门控锁本机型）。
-若上游后续合并 #275 等价实现，补丁将无法 `git apply` 并使构建**显式失败**——届时删除 `patches/v2-serdes/` 与 workflow 对应步骤即可。
+- **r13**：上游 `f3f64be` + V2 SerDes 三件套（[#323](https://github.com/fxfall/ZWRT/issues/323) / PR #275 移植）测试构建，实机长期运行版本
+- **r16**：上游 `next` 最新（自 r13 起 +258 提交）——上游经 #496/#598 等已把 PR #275 的 V2 SerDes 全部内容合入主线，三件套补丁按预案删除；恢复 **ZMesh 全栈**选配（r15 方言墙有望由上游 `42c34b3`「tpds 解密多分片加密 CMDU」打通）；新增 `patches/local/` **电信版面板灯位修正**（[#414](https://github.com/fxfall/ZWRT/issues/414) / PR #583 DTS 部分：电源/无线互换；上游因 #86 批次兼容未合并）
+- **历史**：r14（纯上游 zmesh 迁移首试）/ r15（V2 rebase + ZMesh 全栈首版）两轮固件与 Release 已按需求回退清除
 
 ## 固件内容
 
@@ -38,7 +28,7 @@ FTTR 下行相关组件（`zte-fttrd` / `zte-meshd` / `luci-app-zte-fttr` / `luc
 | --- | --- |
 | 平台 | ZTE ZXHN G7615V2（ZX279133，电信 FTTR 主网关，10G XG-PON + MT7916 Wi-Fi 6） |
 | 系统默认 | NPU 三层硬件加速、PON 管理与 BOSA 光校准（LuCI 插件）、NPU Smart SQM、MT7916 原生 mt76 驱动、LuCI 中文 Design 主题 |
-| 增装插件 | **PassWall 一代**（Xray + Sing-box + Haproxy + SmartDNS + Hysteria2 内核）、**iStore 软件中心**、UPnP 端口映射（IGD/PCP/NAT-PMP）、网络唤醒、动态 DDNS（含 Cloudflare v4 API 子包）、DiskMan 磁盘管理（分区/格式化/SMART） |
+| 增装插件 | **PassWall 一代**（Xray + Sing-box + Haproxy + SmartDNS + Hysteria2 内核）、**iStore 软件中心**、UPnP 端口映射（IGD/PCP/NAT-PMP）、网络唤醒、动态 DDNS（含 Cloudflare v4 API 子包）、DiskMan 磁盘管理（分区/格式化/SMART）、**ZMesh 全栈**（mesh 以太网 + FTTR 光纤双模纳管：zmeshd/zmesh-agent/zmesh-backhaul + LuCI） |
 | 实用组件 | luci-app-fwupdate（对接本仓库 Releases 在线升级）、initramfs.itb 内存引导镜像 |
 | 产物位置 | 仓库右侧 **Releases** 页：`*-initramfs.itb` + `*-squashfs-sysupgrade.bin` + `sha256sums` |
 

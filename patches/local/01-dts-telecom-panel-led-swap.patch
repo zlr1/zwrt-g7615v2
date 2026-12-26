@@ -1,0 +1,20 @@
+--- a/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-zte-g7615v2.dts
++++ b/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-zte-g7615v2.dts
+@@ -94,7 +94,7 @@
+ 		led_power: led-power {
+ 			color = <LED_COLOR_ID_GREEN>;
+ 			function = LED_FUNCTION_POWER;
+-			gpios = <&gpio1 13 GPIO_ACTIVE_LOW>;
++			gpios = <&gpio1 6 GPIO_ACTIVE_LOW>;
+ 			default-state = "on";
+ 		};
+
+@@ -115,7 +115,7 @@
+ 		led-wlan {
+ 			color = <LED_COLOR_ID_GREEN>;
+ 			function = LED_FUNCTION_WLAN;
+-			gpios = <&gpio1 6 GPIO_ACTIVE_LOW>;
++			gpios = <&gpio1 13 GPIO_ACTIVE_LOW>;
+ 			linux,default-trigger = "phy0tpt";
+ 			default-state = "off";
+ 		};

@@ -3,6 +3,8 @@ name: Build ZWRT Firmware
 # ZTE ZXHN G7615V2 固件自动编译（基于 ZWRT 官方 Issue #269 模板定制）
 # 用法：仓库 Actions 页 -> Build ZWRT Firmware -> Run workflow -> 一键触发
 # 首次编译约 45~90 分钟（建 ccache 缓存），后续重编约 15~25 分钟
+# r16：V2 SerDes 三补丁删除（上游 #496/#598 等已吸收 #275 全部内容，私补丁必冲突）；
+#      zmesh 全栈恢复选配；新增 patches/local/ 电信版面板灯位修正（#414 / PR #583）
 
 on:
   workflow_dispatch:
@@ -75,28 +77,27 @@ jobs:
           echo "sha=${SHA}" >> "$GITHUB_OUTPUT"
           echo "tag=zwrt-${DATE}-${SHA}-r${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
 
-      # G7615V2 mini-OLT V2 测试补丁（fxfall/ZWRT#323）：移植自上游已关闭的 PR #275。
-      # 三处注入：DTS zte,pon-serdes-profile-v2 / 内核 433 补丁 V2 GPON SerDes 15 字覆盖表
-      # （含内部 hunk 头 +30 行数同步，DT 门控不影响 AV5/G7715V5）/ zte-fttrd native 分支
-      # trdis=0x2 + delcfg=0x2fab5983。若上游布局变动导致不适用，显式失败防静默错编。
-      - name: Apply G7615V2 FTTR test patches (V2 SerDes override, port of fxfall/ZWRT#275)
+      # 电信版面板灯位本地修正（fxfall/ZWRT#414）：取 PR #583 DTS 部分中经实机验证的
+      # 电源/无线灯互换两行（gpio1.13<->gpio1.6）。led-fttr 上游 a42384d 已并入不重复；
+      # pon->internet 改名与运行时灯服务不采纳——保持 zte-pon-tools 驱动宽带灯现状。
+      # 上游 #86 批次两灯不互换故未合并；本仓库私改仅面向电信版实机。
+      - name: Apply local patches (telecom panel LED fix, fxfall/ZWRT#414 / PR #583 DTS part)
         working-directory: zwrt
         run: |
-          for p in ../patches/v2-serdes/*.patch; do
+          for p in ../patches/local/*.patch; do
             name=$(basename "$p")
             if git apply --check "$p"; then
               git apply "$p"
               echo "applied: ${name}"
             else
-              echo "::error::${name} does not apply on this ZWRT next snapshot (upstream layout changed, maybe #275/#323 got merged). Rebase or drop patches/v2-serdes/"
+              echo "::error::${name} does not apply on this ZWRT next snapshot (upstream layout changed, see #414/#583). Rebase or drop patches/local/"
               exit 1
             fi
           done
-          grep -q "zx201_pon_gpon_profile_v2" target/linux/zte/patches-7.3/433-mfd-zx279201.patch \
-            || { echo "::error::V2 SerDes table missing after patch"; exit 1; }
-          grep -q "zte,pon-serdes-profile-v2" target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-zte-g7615v2.dts \
-            || { echo "::error::DTS V2 flag missing after patch"; exit 1; }
-          echo "V2 SerDes override active for this build"
+          grep -A3 'led_power: led-power' target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-zte-g7615v2.dts \
+            | grep -q '<&gpio1 6 GPIO_ACTIVE_LOW>' \
+            || { echo "::error::power LED swap missing after patch"; exit 1; }
+          echo "telecom panel LED fix active for this build"
 
       # 必须在 git clone 之后恢复缓存，否则非空 zwrt/ 目录会导致 git clone 失败
       - name: Restore ccache & dl cache
@@ -172,7 +173,7 @@ jobs:
           grep -E 'CONFIG_PACKAGE_(luci-app-store|luci-lib-taskd|luci-lib-xterm|taskd|xz-utils)[= ]' .config || echo 'NO ISTORE OPTIONS IN .config'
           # 逐项断言（run 50065358266 教训：多模式 grep 取或会掩盖单选项丢失）
           missing=0
-          for opt in CONFIG_TARGET_zte_zx279133_DEVICE_zte_g7615v2 CONFIG_TARGET_ROOTFS_INITRAMFS CONFIG_CCACHE CONFIG_PACKAGE_hysteria CONFIG_PACKAGE_luci-app-passwall CONFIG_PACKAGE_luci-app-fwupdate CONFIG_PACKAGE_luci-app-store CONFIG_PACKAGE_luci-app-upnp CONFIG_PACKAGE_luci-app-wol CONFIG_PACKAGE_luci-app-ddns CONFIG_PACKAGE_ddns-scripts-cloudflare CONFIG_PACKAGE_luci-app-diskman; do
+          for opt in CONFIG_TARGET_zte_zx279133_DEVICE_zte_g7615v2 CONFIG_TARGET_ROOTFS_INITRAMFS CONFIG_CCACHE CONFIG_PACKAGE_hysteria CONFIG_PACKAGE_luci-app-passwall CONFIG_PACKAGE_luci-app-fwupdate CONFIG_PACKAGE_luci-app-store CONFIG_PACKAGE_luci-app-upnp CONFIG_PACKAGE_luci-app-wol CONFIG_PACKAGE_luci-app-ddns CONFIG_PACKAGE_ddns-scripts-cloudflare CONFIG_PACKAGE_luci-app-diskman CONFIG_PACKAGE_zmeshd CONFIG_PACKAGE_zmesh-agent CONFIG_PACKAGE_zmesh-backhaul CONFIG_PACKAGE_luci-app-zmesh; do
             if [ "$opt" = "CONFIG_PACKAGE_luci-app-store" ] && [ "${WITH_ISTORE}" != "true" ]; then continue; fi
             if grep -q "^${opt}=y$" .config; then
               echo "OK      ${opt}"
@@ -205,8 +206,10 @@ jobs:
           find zwrt/bin/targets/zte/zx279133 -maxdepth 1 -type f -exec cp -v {} release/ \;
           ls -lh release/
           # manifest 终验：关键插件是否真的进了固件
+          # prplmesh / zte-fttrd：zmesh 新架构下 G1612 从网关纳管的承接组件
+          # zmesh-backhaul：802.11s 回传接口助手（r16 增补）
           MF=$(ls zwrt/bin/targets/zte/zx279133/*.manifest | head -1)
-          for p in luci-app-store luci-app-upnp luci-app-wol luci-app-ddns ddns-scripts-cloudflare luci-app-diskman; do
+          for p in luci-app-store luci-app-upnp luci-app-wol luci-app-ddns ddns-scripts-cloudflare luci-app-diskman prplmesh zte-fttrd zmeshd zmesh-agent zmesh-backhaul luci-app-zmesh; do
             if grep -q "^${p} " "$MF"; then
               echo "manifest check: ${p} IS in firmware"
             else
@@ -223,7 +226,7 @@ jobs:
             - Source: `fxfall/ZWRT@next` (`${{ steps.zwrt.outputs.sha }}`)
             - Config: `${{ inputs.config_file || 'configs/g7615v2.config' }}`
             - Target: ZTE ZXHN G7615V2 (ZX279133, 10G XG-PON + MT7916 Wi-Fi 6)
-            - Plugins: ZWRT 默认套件 + PassWall(含 Hysteria) + iStore + UPnP/网络唤醒/DDNS(Cloudflare)/DiskMan磁盘管理
-            - Test: G7615V2 FTTR mini-OLT V2 SerDes override applied (fxfall/ZWRT#275 port, for fxfall/ZWRT#323) —— 测试构建，非上游原版
+            - Plugins: ZWRT 默认套件 + PassWall(含 Hysteria) + iStore + UPnP/网络唤醒/DDNS(Cloudflare)/DiskMan磁盘管理 + ZMesh全栈(mesh以太网+FTTR光纤双模纳管，含zmesh-backhaul)
+            - Local: 电信版面板灯位修正（fxfall/ZWRT#414 / PR #583 DTS 部分：电源/无线互换）
             - 产物: `*-initramfs.itb`(内存引导/首刷/救砖) + `*-squashfs-sysupgrade.bin`(正式固件)
           files: release/*
